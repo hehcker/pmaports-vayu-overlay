@@ -46,7 +46,7 @@
 | 🎧 AUX                 |                                              | ✅     |
 | 🎙️ Headset Mic         |                                              | ✅     |
 | 🎙️ Internal Bottom Mic |                                              | ✅     |
-| 🎙️ Internal Top Mic    |                                              | ❌     |
+| 🎙️ Internal Top Mic    |                                              | ✅     |
 | 📞 Call audio          | follows the headphones when plugged in or out | ✅     |
 
 ## 🧭 Sensors
