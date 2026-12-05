@@ -1,0 +1,54 @@
+From 138282e491a6ae633c6ababb720e45dfff4c53d2 Mon Sep 17 00:00:00 2001
+From: hehcker <nedokakaa@gmail.com>
+Date: Sat, 5 Dec 2026 21:54:32 +0200
+Subject: [PATCH] data: Add display panel for Xiaomi POCO X3 Pro (vayu)
+
+6.67" 1080x2400 LCD (Tianma or Huaxing, same size), 70x154 mm as in the
+downstream panel DT (qcom,mdss-pan-physical-*-dimension).
+
+Corner radii and the front camera cutout are the values of the LineageOS
+device tree (rounded_corner_radius_top/bottom 106px,
+config_mainBuiltInDisplayCutout "M 0,0 H -36 V 91 H 36 V 0 H 0 Z",
+relative to the top center).
+
+Assisted-by: Claude (LLM)
+---
+ data/devices/display-panels/xiaomi,vayu.json | 14 ++++++++++++++
+ data/gmobile.gresources.xml                  |  1 +
+ 2 files changed, 15 insertions(+)
+ create mode 100644 data/devices/display-panels/xiaomi,vayu.json
+
+diff --git a/data/devices/display-panels/xiaomi,vayu.json b/data/devices/display-panels/xiaomi,vayu.json
+new file mode 100644
+index 0000000..562dce6
+--- /dev/null
++++ b/data/devices/display-panels/xiaomi,vayu.json
+@@ -0,0 +1,14 @@
++{
++  "name": "Xiaomi POCO X3 Pro",
++  "x-res": 1080,
++  "y-res": 2400,
++  "corner-radii": [106, 106, 106, 106],
++  "width": 70,
++  "height": 154,
++  "cutouts": [
++    {
++      "name": "camera",
++      "path": "M 504,0 L 504,91 L 576,91 L 576,0 Z"
++    }
++  ]
++}
+diff --git a/data/gmobile.gresources.xml b/data/gmobile.gresources.xml
+index e1c2c1d..45c113a 100644
+--- a/data/gmobile.gresources.xml
++++ b/data/gmobile.gresources.xml
+@@ -41,5 +41,6 @@
+     <file preprocess="json-stripblanks">devices/display-panels/xiaomi,onclite.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/xiaomi,lavender.json</file>
+     <file preprocess="json-stripblanks">devices/display-panels/xiaomi,sweet.json</file>
++    <file preprocess="json-stripblanks">devices/display-panels/xiaomi,vayu.json</file>
+   </gresource>
+ </gresources>
+-- 
+2.56.1
+

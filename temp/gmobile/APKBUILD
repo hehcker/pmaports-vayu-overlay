@@ -1,0 +1,52 @@
+maintainer="team/phosh <achill@achill.org>"
+pkgname=gmobile
+_pkgver=0.7.5
+pkgver=9999$_pkgver
+pkgrel=0
+pkgdesc="Functions useful in mobile related, glib based projects"
+url="https://gitlab.gnome.org/World/Phosh/gmobile"
+arch="all"
+license="GPL-3.0-only"
+makedepends="
+	meson
+	glib-dev
+	json-glib-dev
+	gobject-introspection-dev
+	vala
+	"
+subpackages="
+	$pkgname-dbg
+	$pkgname-dev
+	$pkgname-examples
+	$pkgname-udev
+	"
+replaces="phoc"
+source="https://sources.phosh.mobi/releases/gmobile/gmobile-$_pkgver.tar.xz
+	0001-data-Add-display-panel-for-Xiaomi-POCO-X3-Pro-vayu.patch
+	"
+builddir="$srcdir/$pkgname-$_pkgver"
+
+build() {
+	abuild-meson build
+	meson compile -C build
+}
+
+check() {
+	meson test -C build
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C build
+}
+
+examples() {
+	pkgdesc="$pkgdesc (examples)"
+	depends="phoc phosh"
+
+	amove usr/bin
+}
+
+sha512sums="
+ddf45c59065de079ff4b83b9f10086604abd2654e85423d429c7ac09ba2e2338dce806d8e291aba5183fb82fdd38d1c27ea87dc75084214fe8f6a7cc956684a5  gmobile-0.7.5.tar.xz
+d7afe9310255273935a5702249a4c72e09558cf6b2c96a6eb77c2a05549a31f686b3953fe45f73ccc3adb53c78b00f7d06b50f2d4a39c78f622aa63f2232a9e4  0001-data-Add-display-panel-for-Xiaomi-POCO-X3-Pro-vayu.patch
+"
