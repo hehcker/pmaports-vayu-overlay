@@ -1,6 +1,6 @@
 maintainer="Ali Nasrullayev <nesrullayev.ali@gmail.com>"
 pkgname=firmware-xiaomi-vayu
-pkgver=3
+pkgver=99993
 pkgrel=0
 pkgdesc="Firmware for Xiaomi POCO X3 Pro"
 url="https://github.com/hehcker/firmware-xiaomi-vayu"

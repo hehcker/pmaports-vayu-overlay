@@ -28,7 +28,8 @@ Built from the `vayu/7.4-rc4` branch of <https://github.com/hehcker/linux>
 ```sh
 pmbootstrap init
 ./apply.sh
-pmbootstrap build linux-postmarketos-qcom-sm8150 device-xiaomi-vayu
+pmbootstrap build firmware-xiaomi-vayu linux-postmarketos-qcom-sm8150 device-xiaomi-vayu \
+	callaudiod gmobile iio-sensor-proxy libcamera modemmanager qcom-va-driver waydroid-sensors
 pmbootstrap install
 ```
 

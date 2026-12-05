@@ -6,6 +6,7 @@
 # its files are copied over the upstream package and the rest stays.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+pkgs=
 dest=${1:-$(pmbootstrap config aports)}
 [ -f "$dest/pmaports.cfg" ] || { echo "not a pmaports checkout: $dest" >&2; exit 1; }
 
@@ -25,5 +26,8 @@ for pkg in "$here"/device/*/*/ "$here"/temp/*/; do
 		cp "$f" "$dest/$rel/"
 	done
 	echo "-> $rel ($mode)"
+	pkgs="$pkgs ${rel##*/}"
 done
 echo "applied onto $dest"
+echo "build all of them before 'pmbootstrap install':"
+echo "  pmbootstrap build$pkgs"
