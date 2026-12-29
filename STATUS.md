@@ -27,7 +27,7 @@
 | 🧭 Sensors             |                                                             | ✅     |
 | 🔋 Battery             | inaccurate                                                  | ⚠️     |
 | 🔌 Charging            | slow, up to 10w                                             | ⚠️     |
-| 💤 Suspend             | s2idle only, no deep sleep                                  | ⚠️     |
+| 💤 Suspend             | s2idle with soc deep sleep					               | ✅     |
 | 📳 Vibration motor     |                                                             | ✅     |
 | 🔦 Flashlight          |                                                             | ✅     |
 | 📸 Camera Flash        |                                                             | ❌     |
@@ -153,7 +153,7 @@ According to Nura Wiki:
 
 ## Suspend and battery life
 
-- The phone suspends (s2idle) and resumes. The SoC still does not reach its deepest sleep state, so standby drain is high.
+- Linux uses s2idle. Qualcomm sleep counters confirmed AOSS sleep, CX power collapse and DDR sleep.
 
 ## Calls
 
