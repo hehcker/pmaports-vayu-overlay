@@ -3,7 +3,7 @@ maintainer="Ali Nasrullayev <nesrullayev.ali@gmail.com>"
 pkgname=device-xiaomi-vayu
 pkgdesc="Xiaomi POCO X3 Pro"
 pkgver=99997
-pkgrel=29
+pkgrel=30
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -31,6 +31,9 @@ subpackages="
 	$pkgname-kernel-huaxing:kernel_huaxing
 "
 source="
+	20-vayu-adreno.files
+	20-vayu-huaxing.modules
+	20-vayu-tianma.modules
 	deviceinfo
 	HiFi.conf
 	VoiceCall.conf
@@ -77,21 +80,31 @@ package() {
 
 	install	-Dm644 "$srcdir"/vayu.conf -c \
 		"$pkgdir/usr/share/alsa/ucm2/conf.d/sm8150/Xiaomi POCO X3 Pro.conf"
+
+	install -Dm644 "$srcdir"/20-vayu-adreno.files \
+		-t "$pkgdir"/usr/share/mkinitfs/files/
 }
 
 kernel_tianma() {
 	pkgdesc="Tianma Panel. To know which panel your device use and the status of the port, Visit the Poco X3 Pro wiki page: https://wiki.postmarketos.org/wiki/Xiaomi_POCO_X3_Pro_(xiaomi-vayu)"
 	depends="linux-postmarketos-qcom-sm8150"
 	devicepkg_subpackage_kernel $startdir $pkgname $subpkgname
+	install -Dm644 "$srcdir"/20-vayu-tianma.modules \
+		-t "$subpkgdir"/usr/share/mkinitfs/modules/
 }
 
 kernel_huaxing() {
 	pkgdesc="Huaxing Panel. To know which panel your device use and the status of the port, Visit the Poco X3 Pro wiki page: https://wiki.postmarketos.org/wiki/Xiaomi_POCO_X3_Pro_(xiaomi-vayu)"
 	depends="linux-postmarketos-qcom-sm8150"
 	devicepkg_subpackage_kernel $startdir $pkgname $subpkgname
+	install -Dm644 "$srcdir"/20-vayu-huaxing.modules \
+		-t "$subpkgdir"/usr/share/mkinitfs/modules/
 }
 
 sha512sums="
+7d7dbc4ab2911ce49e801c77daad27821dd521a13372e8e9eac4913f5b6b2b17eae713370a0c0be0e667720dd5d5cab0e529ffa698666158c7717816f9fc53ba  20-vayu-adreno.files
+5e41415335e4e46714e39075a00cf4e0d0be1970d599b586c421fbbc00d69f6d88e5067b52b995e6f2becfd18e9035a7485c1044c2e85748bb8182d3dff55acd  20-vayu-huaxing.modules
+4b8b8932cc797c407a314739bc8fd1a4990667b00e10597ccc2655243dc1c3e5f556e92af8b90fe65df72eaf29c20239c4094ab790976570ee61fa5ed7958833  20-vayu-tianma.modules
 ac1d29a937c72b831e99ae7434d1b5d6e216120844336fd6fb024303f8780eb402b23b1e36cd74933a0f311a96656d81c8ff591ac2c323600f4b25376873d84b  deviceinfo
 0bf2c73faee87828e9ff88727d367916fb67d453d903a0ad0a632cb2045974de89a6145f905a376b32fb2f24118297e2cd76867f4afcd2cd5b31de4586ba0915  HiFi.conf
 be243ffffa2a79462ec670219a84501fc96b8d3d7a7b7c09ba630b0a6f34970984bf1cb8783db455d21059169f3e67ba0662bd04a72174d7ee7f8c7de5a7f413  VoiceCall.conf
