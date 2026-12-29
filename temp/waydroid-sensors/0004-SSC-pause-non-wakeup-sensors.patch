@@ -1,0 +1,107 @@
+Subject: [PATCH] SSC: release non-wakeup sensors while the host panel is off
+
+Android can keep the accelerometer open through suspend. On Vayu this
+prevents SLPI from sleeping. Reconcile with Android's latest requests when
+the built-in panel comes back; leave the wake-up proximity sensor alone.
+
+--- a/HostRotation.h
++++ b/HostRotation.h
+@@ -9,7 +9,8 @@
+ #endif
+ 
+ /* Start tracking the built-in output on the default GLib main context. */
+-void host_rotation_init(void);
++typedef void (*host_blanked_cb)(int blanked, void *userdata);
++void host_rotation_init(host_blanked_cb cb, void *userdata);
+ 
+ /* Counter-clockwise rotation of the output content: 0, 1, 2 or 3 quarter turns. */
+ int host_rotation_get(void);
+--- a/HostRotation.c
++++ b/HostRotation.c
+@@ -39,6 +39,8 @@
+ static guint fd_source;
+ static guint retry_source;
+ static volatile int rotation;
++static host_blanked_cb blanked_cb;
++static void *blanked_data;
+ 
+ static void disconnect(void);
+ static void schedule_reconnect(void);
+@@ -116,6 +118,8 @@
+         if (!pick && h->enabled)
+             pick = h;
+     }
++    if (blanked_cb)
++        blanked_cb(pick && builtin(pick) && !pick->enabled, blanked_data);
+     /* A blanked output is disabled; keep the last rotation then. */
+     if (!pick || !pick->enabled)
+         return;
+@@ -216,6 +220,9 @@
+ {
+     struct head *h, *tmp;
+ 
++    /* Fail open when the compositor disappears. */
++    if (blanked_cb)
++        blanked_cb(0, blanked_data);
+     if (fd_source) {
+         g_source_remove(fd_source);
+         fd_source = 0;
+@@ -240,8 +247,10 @@
+     }
+ }
+ 
+-void host_rotation_init(void)
+-{
++void host_rotation_init(host_blanked_cb cb, void *userdata)
++{
++    blanked_cb = cb;
++    blanked_data = userdata;
+     if (g_getenv("WAYDROID_SSC_NO_HOST_ROTATION"))
+         return;
+     wl_list_init(&heads);
+--- a/SensorSSC.cpp
++++ b/SensorSSC.cpp
+@@ -66,6 +66,7 @@
+     SscEvent event[MAX_NUM_SENSORS];
+ 
+     /* one open/close at a time */
++    gboolean blanked;
+     gboolean busy;
+     int busySlot;
+     gboolean busyWant;
+@@ -179,6 +180,8 @@
+ 
+ static gboolean wanted(const SscData *d, int slot)
+ {
++    if (d->blanked && slot != ID_PROXIMITY)
++        return FALSE;
+     if (slot == ID_MAGNETIC_FIELD)
+         return d->eventEnable[ID_MAGNETIC_FIELD] ||
+                d->eventEnable[ID_MAGNETIC_FIELD_UNCALIBRATED];
+@@ -264,6 +267,17 @@
+         d->kickSource = g_idle_add(kick, d);
+ }
+ 
++static void host_blanked(int blanked, void *userdata)
++{
++    SscData *d = (SscData *)userdata;
++    if (d->blanked == blanked)
++        return;
++    d->blanked = blanked;
++    for (int slot = 0; slot < MAX_NUM_SENSORS; ++slot)
++        if (d->sensor[slot] && slot != ID_PROXIMITY)
++            schedule_update(d, slot);
++}
++
+ static SSCSensor *create(int id, GError **error)
+ {
+     switch (id) {
+@@ -290,7 +304,7 @@
+ 
+     data = g_new0(SscData, 1);
+     parse_matrix(data);
+-    host_rotation_init();
++    host_rotation_init(host_blanked, data);
+ 
+     for (int id : ids) {
+         g_autoptr(GError) error = NULL;
