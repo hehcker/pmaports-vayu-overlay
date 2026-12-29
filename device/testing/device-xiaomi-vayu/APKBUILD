@@ -3,7 +3,7 @@ maintainer="Ali Nasrullayev <nesrullayev.ali@gmail.com>"
 pkgname=device-xiaomi-vayu
 pkgdesc="Xiaomi POCO X3 Pro"
 pkgver=99997
-pkgrel=28
+pkgrel=29
 url="https://postmarketos.org"
 license="MIT"
 arch="aarch64"
@@ -36,8 +36,6 @@ source="
 	VoiceCall.conf
 	q6voiced.conf
 	vayu.conf
-	vayu-sim-slot
-	10-vayu-sim-slot.conf
 	10-vayu-sensors.conf
 	vayu-sensors-modules.conf
 	20-vayu-sensors-proxy.conf
@@ -77,11 +75,6 @@ package() {
 	install -Dm644 "$srcdir"/q6voiced.conf \
 		-t "$pkgdir"/usr/share/q6voiced/
 
-	# dual SIM: keep the SIM chosen with "vayu-sim-slot set N" across boots
-	install -Dm755 "$srcdir"/vayu-sim-slot -t "$pkgdir"/usr/libexec/
-	install -Dm644 "$srcdir"/10-vayu-sim-slot.conf \
-		-t "$pkgdir"/usr/lib/systemd/system/msm-modem-uim-selection.service.d/
-
 	install	-Dm644 "$srcdir"/vayu.conf -c \
 		"$pkgdir/usr/share/alsa/ucm2/conf.d/sm8150/Xiaomi POCO X3 Pro.conf"
 }
@@ -104,8 +97,6 @@ ac1d29a937c72b831e99ae7434d1b5d6e216120844336fd6fb024303f8780eb402b23b1e36cd7493
 be243ffffa2a79462ec670219a84501fc96b8d3d7a7b7c09ba630b0a6f34970984bf1cb8783db455d21059169f3e67ba0662bd04a72174d7ee7f8c7de5a7f413  VoiceCall.conf
 dbe7106f89e39c0e257c4466c2145c8a943210bf03d5f5b3724e672dbfae86767a0e765f2ce65b797583ec3d5729b0b7cec8803d0429a78fe3d87e35a70fb80f  q6voiced.conf
 0326c6dd563067bf067cdcf4eda894a5b338339ad6f5acc383179842f35a70c3066c05ed38545eb10e56c11720dc1bb18ac216d7e368fda58baa00c5183f123c  vayu.conf
-30d6ffbefbbde9fec9ae51611287d422796ebf15327bcd27a464781670a30ca26cc70f1adbc7871e28c8b95192e6bea7dad0c05068ddef25cbbf428a0032c2ce  vayu-sim-slot
-8d8fe8d4ec1c25fdac4decc12d31e4dd4f12d7a71dda2c7d9957d49a86b44cb077d0d42886ad8c6c1cde8c77f99c260f7bdc3538e0346e2b8a32b9149f53f6e3  10-vayu-sim-slot.conf
 afc5700e677b2abd926dac57700e5f2b0cf76681c4979cd948ec7407c96d2be7cb82567b1ad35d551a077c491fafc6e9a67bb25a12db1645997441becda4f207  10-vayu-sensors.conf
 ee3c34a37a259bd13c2484f8495da75607dc62447bfc6a5ba2f11a910be11564c57183ad8af707208613b2e2807b2db300bf9c1da7e4a5aec5f6981fe735cb7f  vayu-sensors-modules.conf
 84479d4cbaf113bbce66d25b36b246e1a0213f99ded2b2ca46c3c2306e9cec0d98f7040225f9dfd73220c73c67ca17e82ba88c5eb47a104f0ab327f25a2a48fd  20-vayu-sensors-proxy.conf

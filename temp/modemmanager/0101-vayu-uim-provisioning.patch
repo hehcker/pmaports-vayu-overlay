@@ -1,0 +1,320 @@
+Subject: [PATCH] qmi: provision the primary USIM on Vayu hotplug and DSDS selection
+
+Both logical slots are active. Reassign the primary GW session directly,
+verify the result and let the normal MM reprobe refresh the SIM objects.
+Only use this policy on the Vayu QRTR modem with the expected mapping.
+
+--- a/src/mm-shared-qmi.c
++++ b/src/mm-shared-qmi.c
+@@ -33,6 +33,9 @@
+ #include "mm-location-cache.h"
+ #include "mm-sim-qmi.h"
+ #include "mm-shared-qmi.h"
++#include "mm-iface-modem-voice.h"
++#include "mm-call-list.h"
++#include "mm-bearer-list.h"
+ #include "mm-modem-helpers-qmi.h"
+ 
+ /* Default session id to use in LOC operations */
+@@ -3346,6 +3349,272 @@
+     return TRUE;
+ }
+ 
++/* On Vayu both logical slots are active. NAS, WMS and WDS follow the
++ * primary GW provisioning session. UIM Switch Slot changes the mapping
++ * itself, which is a different operation and can break this modem. */
++#define VAYU_SLOT_DIR "/var/lib/vayu-sim-slot"
++#define VAYU_SLOT_FILE VAYU_SLOT_DIR "/primary"
++
++static gboolean
++vayu_modem (MMIfaceModem *self)
++{
++    g_autofree gchar *compatible = NULL;
++
++    return g_strcmp0 (mm_base_modem_get_plugin (MM_BASE_MODEM (self)), "qcom-soc") == 0 &&
++           g_file_get_contents ("/sys/firmware/devicetree/base/compatible", &compatible, NULL, NULL) &&
++           g_str_equal (compatible, "xiaomi,vayu");
++}
++
++static gboolean
++vayu_mapping (GArray *slots)
++{
++    guint i;
++
++    if (slots->len != 2)
++        return FALSE;
++    for (i = 0; i < slots->len; i++) {
++        QmiPhysicalSlotStatusSlot *s = &g_array_index (slots, QmiPhysicalSlotStatusSlot, i);
++        if (s->physical_slot_status != QMI_UIM_SLOT_STATE_ACTIVE || s->logical_slot != i + 1)
++            return FALSE;
++    }
++    return TRUE;
++}
++
++static GArray *
++vayu_usim (GArray *cards, guint slot)
++{
++    QmiMessageUimGetCardStatusOutputCardStatusCardsElement *card;
++    guint i;
++
++    if (!slot || slot > cards->len)
++        return NULL;
++    card = &g_array_index (cards, QmiMessageUimGetCardStatusOutputCardStatusCardsElement, slot - 1);
++    if (card->card_state != QMI_UIM_CARD_STATE_PRESENT || !card->applications)
++        return NULL;
++    for (i = 0; i < card->applications->len; i++) {
++        QmiMessageUimGetCardStatusOutputCardStatusCardsElementApplicationsElementV2 *app;
++
++        app = &g_array_index (card->applications, QmiMessageUimGetCardStatusOutputCardStatusCardsElementApplicationsElementV2, i);
++        if (app->type == QMI_UIM_CARD_APPLICATION_TYPE_USIM &&
++            app->application_identifier_value && app->application_identifier_value->len)
++            return app->application_identifier_value;
++    }
++    return NULL;
++}
++
++typedef struct {
++    QmiClientUim *client;
++    guint         requested; /* zero while discovering the primary during hotplug */
++    guint         target;
++    guint         tries;
++    gboolean      released_secondary;
++    gboolean      activated;
++    gboolean      disconnected;
++} VayuSession;
++
++static void
++vayu_free (VayuSession *s)
++{
++    g_object_unref (s->client);
++    g_free (s);
++}
++
++static void
++vayu_finish (GTask *task, guint slot, GError *error)
++{
++    VayuSession *s = g_object_get_data (G_OBJECT (task), "vayu-session");
++    MMIfaceModem *self = g_task_get_source_object (task);
++
++    if (!s->requested) {
++        LoadSimSlotsContext *ctx = g_task_get_task_data (task);
++
++        if (slot) {
++            ctx->active_logical_id = slot;
++            ctx->active_slot_number = slot;
++        }
++        if (error) {
++            mm_obj_warn (self, "couldn't provision inserted SIM: %s", error->message);
++            g_error_free (error);
++        }
++        g_task_return_boolean (task, TRUE);
++    } else if (error)
++        g_task_return_error (task, error);
++    else {
++        g_autoptr(GError) io_error = NULL;
++
++        if (g_mkdir_with_parents (VAYU_SLOT_DIR, 0755) != 0 ||
++            !g_file_set_contents (VAYU_SLOT_FILE, slot == 2 ? "2\n" : "1\n", -1, &io_error))
++            mm_obj_warn (self, "cannot save SIM preference: %s", io_error ? io_error->message : "mkdir failed");
++        if (!s->activated)
++            g_task_return_new_error (task, MM_CORE_ERROR, MM_CORE_ERROR_EXISTS, "SIM already primary");
++        else
++            g_task_return_boolean (task, TRUE); /* MM will reprobe and refresh SIM objects */
++    }
++    g_object_unref (task);
++}
++
++static gboolean vayu_read (gpointer data);
++
++static void
++vayu_disconnected (MMBearerList *list, GAsyncResult *res, GTask *task)
++{
++    g_autoptr(GError) error = NULL;
++
++    if (!mm_bearer_list_disconnect_bearers_finish (list, res, &error)) {
++        vayu_finish (task, 0, g_steal_pointer (&error));
++        return;
++    }
++    vayu_read (task);
++}
++
++static void
++vayu_check_call (MMBaseCall *call, gpointer data)
++{
++    if (mm_base_call_get_state (call) != MM_CALL_STATE_TERMINATED)
++        *((gboolean *) data) = TRUE;
++}
++
++static void
++vayu_change_ready (QmiClientUim *client, GAsyncResult *res, GTask *task)
++{
++    g_autoptr(QmiMessageUimChangeProvisioningSessionOutput) output = NULL;
++    g_autoptr(GError) error = NULL;
++
++    output = qmi_client_uim_change_provisioning_session_finish (client, res, &error);
++    if ((!output || !qmi_message_uim_change_provisioning_session_output_get_result (output, &error)) &&
++        !g_error_matches (error, QMI_PROTOCOL_ERROR, QMI_PROTOCOL_ERROR_NO_EFFECT)) {
++        vayu_finish (task, 0, g_steal_pointer (&error));
++        return;
++    }
++    g_timeout_add (250, vayu_read, task);
++}
++
++static void
++vayu_status_ready (QmiClientUim *client, GAsyncResult *res, GTask *task)
++{
++    VayuSession *s = g_object_get_data (G_OBJECT (task), "vayu-session");
++    MMIfaceModem *self = g_task_get_source_object (task);
++    g_autoptr(QmiMessageUimGetCardStatusOutput) output = NULL;
++    g_autoptr(QmiMessageUimChangeProvisioningSessionInput) input = NULL;
++    g_autoptr(GError) error = NULL;
++    guint16 primary, secondary, cdma1, cdma2;
++    GArray *cards = NULL;
++    GArray *aid;
++    guint current;
++
++    output = qmi_client_uim_get_card_status_finish (client, res, &error);
++    if (!output || !qmi_message_uim_get_card_status_output_get_result (output, &error) ||
++        !qmi_message_uim_get_card_status_output_get_card_status (output, &primary, &cdma1, &secondary, &cdma2, &cards, &error)) {
++        vayu_finish (task, 0, g_steal_pointer (&error));
++        return;
++    }
++    if (g_cancellable_is_cancelled (mm_base_modem_peek_cancellable (MM_BASE_MODEM (self)))) {
++        vayu_finish (task, 0, g_error_new_literal (G_IO_ERROR, G_IO_ERROR_CANCELLED, "Modem removed"));
++        return;
++    }
++    current = primary == 0xffff ? 0 : (primary >> 8) + 1;
++    if (!s->target) {
++        g_autofree gchar *saved = NULL;
++        guint preferred = 1;
++
++        /* Keep a valid session by default. A saved user preference takes
++         * precedence when that USIM is available again. */
++        if (current && current <= 2)
++            preferred = current;
++        if (g_file_get_contents (VAYU_SLOT_FILE, &saved, NULL, NULL)) {
++            g_strstrip (saved);
++            if (g_str_equal (saved, "1") || g_str_equal (saved, "2"))
++                preferred = saved[0] - '0';
++        }
++        if (vayu_usim (cards, preferred))
++            s->target = preferred;
++        else if (vayu_usim (cards, 3 - preferred))
++            s->target = 3 - preferred;
++        else {
++            LoadSimSlotsContext *ctx = g_task_get_task_data (task);
++            if (s->tries < 8 && (g_ptr_array_index (ctx->sim_slots, 0) || g_ptr_array_index (ctx->sim_slots, 1)))
++                g_timeout_add (400, vayu_read, task);
++            else
++                vayu_finish (task, 0, NULL);
++            return;
++        }
++    }
++    aid = vayu_usim (cards, s->target);
++    if (!aid) {
++        vayu_finish (task, 0, g_error_new (MM_CORE_ERROR, MM_CORE_ERROR_NOT_FOUND, "No USIM in slot %u", s->target));
++        return;
++    }
++    if (current == s->target && (primary & 0xff) != 0xff) {
++        vayu_finish (task, current, NULL);
++        return;
++    }
++    if (s->activated || (s->released_secondary && (guint) (secondary >> 8) + 1 == s->target)) {
++        if (s->tries < 12)
++            g_timeout_add (300, vayu_read, task);
++        else
++            vayu_finish (task, 0, g_error_new_literal (MM_CORE_ERROR, MM_CORE_ERROR_FAILED, "GW session change not confirmed"));
++        return;
++    }
++    if (s->requested) {
++        g_autoptr(MMCallList) calls = NULL;
++        g_autoptr(MMBearerList) list = NULL;
++        gboolean busy = FALSE;
++
++        if (MM_IS_IFACE_MODEM_VOICE (self))
++            g_object_get (self, MM_IFACE_MODEM_VOICE_CALL_LIST, &calls, NULL);
++        if (calls)
++            mm_call_list_foreach (calls, vayu_check_call, &busy);
++        if (busy) {
++            vayu_finish (task, 0, g_error_new_literal (MM_CORE_ERROR, MM_CORE_ERROR_WRONG_STATE,
++                                                       "End active calls before switching SIM"));
++            return;
++        }
++        /* Check the target before dropping data, then re-read UIM because the
++         * tray may have moved while the bearers were disconnecting. */
++        g_object_get (self, MM_IFACE_MODEM_BEARER_LIST, &list, NULL);
++        if (!s->disconnected && list) {
++            s->disconnected = TRUE;
++            mm_bearer_list_disconnect_bearers (list, NULL, (GAsyncReadyCallback) vayu_disconnected, task);
++            return;
++        }
++    }
++    input = qmi_message_uim_change_provisioning_session_input_new ();
++    if (secondary != 0xffff && (guint) (secondary >> 8) + 1 == s->target) {
++        s->released_secondary = TRUE;
++        qmi_message_uim_change_provisioning_session_input_set_session_change (input, QMI_UIM_SESSION_TYPE_SECONDARY_GW_PROVISIONING, FALSE, NULL);
++    } else {
++        /* Never tear down the working primary first. Vayu accepts direct
++         * reassignment; on rejection the previous subscription stays up. */
++        mm_obj_info (self, "activating primary GW session on SIM slot %u", s->target);
++        s->activated = TRUE;
++        qmi_message_uim_change_provisioning_session_input_set_session_change (input, QMI_UIM_SESSION_TYPE_PRIMARY_GW_PROVISIONING, TRUE, NULL);
++        qmi_message_uim_change_provisioning_session_input_set_application_information (input, s->target, aid, NULL);
++    }
++    qmi_client_uim_change_provisioning_session (client, input, 10, NULL, (GAsyncReadyCallback) vayu_change_ready, task);
++}
++
++static gboolean
++vayu_read (gpointer data)
++{
++    GTask *task = G_TASK (data);
++    VayuSession *s = g_object_get_data (G_OBJECT (task), "vayu-session");
++
++    s->tries++;
++    qmi_client_uim_get_card_status (s->client, NULL, 10, NULL, (GAsyncReadyCallback) vayu_status_ready, task);
++    return G_SOURCE_REMOVE;
++}
++
++static void
++vayu_start (GTask *task, QmiClientUim *client, guint requested)
++{
++    VayuSession *s = g_new0 (VayuSession, 1);
++
++    s->client = g_object_ref (client);
++    s->target = s->requested = requested;
++    g_object_set_data_full (G_OBJECT (task), "vayu-session", s, (GDestroyNotify) vayu_free);
++    vayu_read (task);
++}
++
+ static void
+ uim_get_card_status_primary_ready (QmiClientUim *client,
+                                    GAsyncResult *res,
+@@ -3542,6 +3811,10 @@
+         mm_obj_dbg (self, "%u active SIM slots, checking which one has the primary GW session",
+                     ctx->n_active_slots);
+         ctx->physical_slots = g_array_ref (physical_slots);
++        if (vayu_modem (self) && vayu_mapping (physical_slots)) {
++            vayu_start (task, client, 0);
++            return;
++        }
+         qmi_client_uim_get_card_status (ctx->client_uim,
+                                         NULL,
+                                         10,
+@@ -3652,6 +3925,17 @@
+         return;
+     }
+ 
++    if (vayu_modem (self)) {
++        if (!vayu_mapping (physical_slots) || slot_number < 1 || slot_number > 2) {
++            g_task_return_new_error (task, MM_CORE_ERROR, MM_CORE_ERROR_UNSUPPORTED,
++                                     "Unexpected Vayu SIM mapping; refusing UIM Switch Slot");
++            g_object_unref (task);
++            return;
++        }
++        vayu_start (task, client, slot_number);
++        return;
++    }
++
+     for (i = 0; i < physical_slots->len; i++) {
+         QmiPhysicalSlotStatusSlot *slot_status;
+ 

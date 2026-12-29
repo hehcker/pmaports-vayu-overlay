@@ -18,7 +18,7 @@
 | 📞 Cellular Calls      | VoLTE also works                                            | ✅     |
 | 📶 Cellular Data       |                                                             | ✅     |
 | 💬 SMS                 |                                                             | ✅     |
-| 🔁 Dual SIM            | only one SIM at a time, switching needs a reboot            | ⚠️     |
+| 🔁 Dual SIM            | one SIM at a time							               | ⚠️     |
 | 🛜 Wi-Fi               |                                                             | ✅     |
 | 🔵 Bluetooth           |                                                             | ✅     |
 | 🛰️ GPS                 |                                                             | ✅     |
@@ -92,17 +92,18 @@ Available by iris driver. VA-API is available by [qcom-va-driver](https://github
 
 ## Switching the SIM (dual SIM)
 
-The modem runs dual SIM dual standby. Only one SIM is in use: by default the first slot that has a card. To use the other one:
+Only one USIM is in use at a time. Install patched `modemmanager` package
+from overlay if not and restart ModemManager after
+upgrading. The command below is for the patched daemon only.
 
 ```sh
-sudo /usr/libexec/vayu-sim-slot set 2   # or 1
-sudo reboot
+sudo mmcli -m any --set-primary-sim-slot=2 --timeout=60  # or 1
 ```
 
-- The choice is kept across boots.
-- Switching while the modem is running does not work: the modem is left without service until it restarts.
-- Do not use `mmcli --set-primary-sim-slot`.
-- If the saved slot has no usable SIM, the default selection is used.
+Switching interrupts mobile data and is blocked during calls. Allow 15–30
+seconds for registration, then check `mmcli -m any`. The modem object ID
+can change. ModemManager remembers the preferred slot and restores service
+after tray reinsertion. If that USIM is missing, it tries the other one.
 
 ## Refresh rate
 
